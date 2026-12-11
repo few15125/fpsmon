@@ -3,12 +3,14 @@ package dev.fpsmon
 import android.app.*
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.TextView
 import java.util.concurrent.Executors
@@ -17,11 +19,14 @@ import java.util.concurrent.TimeUnit
 class OverlayService : Service() {
     private lateinit var wm: WindowManager
     private lateinit var tv: TextView
+    private lateinit var lp: WindowManager.LayoutParams
+    private val prefs by lazy { getSharedPreferences("overlay", MODE_PRIVATE) }
     private val ui = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val sampler = FpsSampler(RootShell())
 
     override fun onCreate() {
+        Log.init(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("fps", "FPS", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, "fps")
@@ -33,30 +38,63 @@ class OverlayService : Service() {
 
         wm = getSystemService(WindowManager::class.java)
         tv = TextView(this).apply {
-            setTextColor(Color.GREEN)
-            setBackgroundColor(0x99000000.toInt())
             setPadding(16, 8, 16, 8)
-            text = "-- FPS"
+            text = "--"
         }
-        val lp = WindowManager.LayoutParams(
+        applyTheme()
+        lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = prefs.getInt("x", 0)
+            y = prefs.getInt("y", 100)
+        }
+        var sx = 0; var sy = 0; var tx = 0f; var ty = 0f
+        tv.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { sx = lp.x; sy = lp.y; tx = e.rawX; ty = e.rawY }
+                MotionEvent.ACTION_MOVE -> {
+                    lp.x = sx + (e.rawX - tx).toInt()
+                    lp.y = sy + (e.rawY - ty).toInt()
+                    wm.updateViewLayout(tv, lp)
+                }
+                MotionEvent.ACTION_UP -> savePos()
+            }
+            true
+        }
         wm.addView(tv, lp)
 
         worker.scheduleWithFixedDelay({
-            val fps = runCatching { sampler.sample() }.getOrDefault(0.0)
-            ui.post { tv.text = "%.0f FPS".format(fps) }
+            val fps = runCatching { sampler.sample() }
+                .onFailure { Log.d("ERR ${it.stackTraceToString().take(600)}") }
+                .getOrDefault(0.0)
+            ui.post { tv.text = "%.0f".format(fps) }
         }, 0, 1, TimeUnit.SECONDS)
     }
 
     override fun onDestroy() {
         worker.shutdownNow()
+        savePos()
         wm.removeView(tv)
     }
+    
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        applyTheme()
+    }
+
+    private fun applyTheme() {
+        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        tv.setTextColor(if (dark) Color.WHITE else Color.BLACK)
+        tv.setBackgroundColor(if (dark) 0xCC000000.toInt() else 0xCCFFFFFF.toInt())
+    }
+
+    private fun savePos() = prefs.edit().putInt("x", lp.x).putInt("y", lp.y).apply()
 
     override fun onBind(i: Intent?) = null
 }
