@@ -4,6 +4,7 @@ import android.app.*
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable   
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
@@ -38,7 +39,7 @@ class OverlayService : Service() {
 
         wm = getSystemService(WindowManager::class.java)
         tv = TextView(this).apply {
-            setPadding(16, 8, 16, 8)
+            setPadding(24, 12, 24, 12)
             text = "--"
         }
         applyTheme()
@@ -91,7 +92,10 @@ class OverlayService : Service() {
         val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
         tv.setTextColor(if (dark) Color.WHITE else Color.BLACK)
-        tv.setBackgroundColor(if (dark) 0xCC000000.toInt() else 0xCCFFFFFF.toInt())
+        tv.background = GradientDrawable().apply {
+            cornerRadius = 16 * resources.displayMetrics.density
+            setColor(if (dark) 0xCC000000.toInt() else 0xCCFFFFFF.toInt())
+        }
     }
 
     private fun savePos() = prefs.edit().putInt("x", lp.x).putInt("y", lp.y).apply()
