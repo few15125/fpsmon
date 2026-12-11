@@ -6,7 +6,7 @@ class FpsSampler(private val sh: Shell) {
     private val focusRe = Regex("""mCurrentFocus=Window\{\S+ \S+ ([\w.]+)/""")
 
     fun sample(): Double {
-        val top = focusRe.find(sh.exec("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"))?.groupValues?.get(1) ?
+        val top = focusRe.find(sh.exec("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"))?.groupValues?.get(1)
         Log.d("focus=$top")
         if (top == null) return 0.0
         if (top != pkg || layer == null) {
