@@ -1,27 +1,51 @@
 package dev.fpsmon
 
 class FpsSampler(private val sh: Shell) {
+    private val pkgRe = Regex("""^[\w.]+$""")
+    private val resumedRe = Regex("""u\d+ ([\w.]+)/""")
+    private var enabled = false
     private var pkg = ""
-    private var layer: String? = null
-    private val focusRe = Regex("""mCurrentFocus=Window\{\S+ \S+ ([\w.]+)/""")
+    private var prev = emptyMap<String, Long>()
+    private var prevNs = 0L
+
+    private fun topApp(): String? {
+        sh.exec("""cmd activity stack info 1 0 | awk -F'[ /]' '/,0.*=t/{print$4}'""")
+            .lineSequence().map { it.trim() }.firstOrNull { pkgRe.matches(it) }
+            ?.let { return it }
+        return resumedRe.find(
+            sh.exec("dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' | head -n 1")
+        )?.groupValues?.get(1)
+    }
 
     fun sample(): Double {
-        val top = focusRe.find(sh.exec("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"))?.groupValues?.get(1)
-        Log.d("focus=$top")
-        if (top == null) return 0.0
-        if (top != pkg || layer == null) {
-            pkg = top
-            val layers = sh.exec("dumpsys SurfaceFlinger --list").lines().filter { pkg in it }
-            layer = layers.firstOrNull { "SurfaceView" in it } ?: layers.firstOrNull()
-            Log.d("layers=${layers.size} chosen=$layer")
+        if (!enabled) {
+            sh.exec("dumpsys SurfaceFlinger --timestats -enable")
+            sh.exec("dumpsys SurfaceFlinger --timestats -clear")
+            enabled = true
         }
-        val l = layer ?: return 0.0
-        val ts = sh.exec("dumpsys SurfaceFlinger --latency '$l'").lineSequence().drop(1)
-            .mapNotNull { it.split('\t').getOrNull(1)?.trim()?.toLongOrNull() }
-            .filter { it in 1 until Long.MAX_VALUE }
-            .toList()
-        val last = ts.lastOrNull() ?: return 0.0
-        val win = ts.filter { it >= last - 1_000_000_000L }
-        return Native.calcFps(win.toLongArray()).also { Log.d("ts=${ts.size} win=${win.size} fps=$it") }
+        val top = topApp().also { Log.d("focus=$it") } ?: return 0.0
+        val out = sh.exec("dumpsys SurfaceFlinger --timestats -dump -maxlayers 100")
+        val now = System.nanoTime()
+
+        val cur = HashMap<String, Long>()
+        var name: String? = null
+        for (raw in out.lineSequence()) {
+            val s = raw.trim()
+            val n = name
+            when {
+                s.startsWith("layerName = ") -> name = s.removePrefix("layerName = ")
+                n != null && s.startsWith("totalFrames = ") -> {
+                    s.removePrefix("totalFrames = ").toLongOrNull()?.let { cur[n] = it }
+                    name = null
+                }
+            }
+        }
+
+        val d = if (top != pkg || prevNs == 0L) 0L
+        else cur.filter { top in it.key }.maxOfOrNull { (k, v) -> v - (prev[k] ?: v) } ?: 0L
+        val fps = d * 1e9 / (now - prevNs).coerceAtLeast(1L)
+        Log.d("layers=${cur.size} d=$d fps=$fps")
+        pkg = top; prev = cur; prevNs = now
+        return fps
     }
 }
