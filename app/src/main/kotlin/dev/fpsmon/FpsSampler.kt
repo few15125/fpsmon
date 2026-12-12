@@ -4,7 +4,7 @@ class Sample(
     val pkg: String,
     val fps: Double,
     val tfps: Double? = null,
-    val ft: List<float> = emptyList(),
+    val ft: List<Float> = emptyList(),
 )
 
 class FpsSampler(private val sh: Shell) {
