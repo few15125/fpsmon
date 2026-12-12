@@ -7,6 +7,8 @@ class FpsSampler(private val sh: Shell) {
     private var pkg = ""
     private var prev = emptyMap<String, Long>()
     private var prevNs = 0L
+    private var tick = 0
+    private var top: String? = null
 
     private fun topApp(): String? {
         sh.exec("""cmd activity stack info 1 0 | awk -F'[ /]' '/,0.*=t/{print$4}'""")
@@ -23,7 +25,8 @@ class FpsSampler(private val sh: Shell) {
             sh.exec("dumpsys SurfaceFlinger --timestats -clear")
             enabled = true
         }
-        val top = topApp().also { Log.d("focus=$it") } ?: return 0.0
+        if (tick++ % 3 == 0 || top == null) top = topApp().also { Log.d("focus=$it") }
+        val top = top ?: return 0.0
         val t0 = System.nanoTime()
         val out = sh.exec("dumpsys SurfaceFlinger --timestats -dump -maxlayers 100")
         val now = (t0 + System.nanoTime()) / 2
