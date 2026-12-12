@@ -104,7 +104,7 @@ class OverlayService : Service() {
 
     private fun savePos() = prefs.edit().putInt("x", lp.x).putInt("y", lp.y).apply()
 
-    override fun onStartCommand(i: Intent?, f: Int, id: Int) Int {
+    override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         when (i?.action) {
             "rec.start" -> { rec = Recorder(this); prefs.edit().putBoolean("rec", true).apply() }
             "rec.stop" -> { rec = null; prefs.edit().putBoolean("rec", false).apply() }
