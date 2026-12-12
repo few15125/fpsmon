@@ -16,6 +16,6 @@ class RootShell : Shell {
             if (l == "__END__") break
             sb.append(l).append('\n')
         }
-        return sb.toString().also { Log.d("exec $cmd -> ${it.length}B") }
+        return sb.toString()
     }
 }

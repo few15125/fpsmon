@@ -28,7 +28,6 @@ class OverlayService : Service() {
     @Volatile private var rec: Recorder? = null
 
     override fun onCreate() {
-        Log.init(this)
         prefs.edit().putBoolean("on", true).apply()
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("fps", "FPS", NotificationManager.IMPORTANCE_LOW))
@@ -72,11 +71,9 @@ class OverlayService : Service() {
         wm.addView(tv, lp)
 
         worker.scheduleWithFixedDelay({
-            val fps = runCatching { sampler.sample() }
-                .onFailure { Log.d("ERR ${it.stackTraceToString().take(600)}") }
-                .getOrDefault(0.0)
-            rec?.add(fps)
-            ui.post { tv.text = "%.0f".format(fps) }
+            val s = runCatching { sampler.sample(rec?.pkg) }.getOrDefault(Sample("", 0.0))
+            rec?.add(s)
+            ui.post { tv.text = "%.0f".format(s.fps) }
         }, 0, 1, TimeUnit.SECONDS)
     }
 
@@ -106,7 +103,10 @@ class OverlayService : Service() {
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
         when (i?.action) {
-            "rec.start" -> { rec = Recorder(this); prefs.edit().putBoolean("rec", true).apply() }
+            "rec.start" -> i?.getStringExtra("pkg")?.let {
+                rec = Recorder(this, it)
+                prefs.edit().putBoolean("rec", true).apply()
+            }
             "rec.stop" -> { rec = null; prefs.edit().putBoolean("rec", false).apply() }
         }
         return START_STICKY
