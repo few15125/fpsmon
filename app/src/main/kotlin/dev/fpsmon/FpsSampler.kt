@@ -24,8 +24,9 @@ class FpsSampler(private val sh: Shell) {
             enabled = true
         }
         val top = topApp().also { Log.d("focus=$it") } ?: return 0.0
+        val t0 = System.nanoTime()
         val out = sh.exec("dumpsys SurfaceFlinger --timestats -dump -maxlayers 100")
-        val now = System.nanoTime()
+        val now = (t0 + System.nanoTime()) / 2
 
         val cur = HashMap<String, Long>()
         var name: String? = null

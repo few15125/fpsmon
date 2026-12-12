@@ -25,9 +25,11 @@ class OverlayService : Service() {
     private val ui = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val sampler = FpsSampler(RootShell())
+    @Volatile private var rec: Recorder? = null
 
     override fun onCreate() {
         Log.init(this)
+        prefs.edit().putBoolean("on", true).apply()
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("fps", "FPS", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, "fps")
@@ -73,6 +75,7 @@ class OverlayService : Service() {
             val fps = runCatching { sampler.sample() }
                 .onFailure { Log.d("ERR ${it.stackTraceToString().take(600)}") }
                 .getOrDefault(0.0)
+            rec?.add(fps)
             ui.post { tv.text = "%.0f".format(fps) }
         }, 0, 1, TimeUnit.SECONDS)
     }
@@ -80,6 +83,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         worker.shutdownNow()
         savePos()
+        prefs.edit().putBoolean("on", false).putBoolean("rec", false).apply()
         wm.removeView(tv)
     }
     
@@ -99,6 +103,14 @@ class OverlayService : Service() {
     }
 
     private fun savePos() = prefs.edit().putInt("x", lp.x).putInt("y", lp.y).apply()
+
+    override fun onStartCommand(i: Intent?, f: Int, id: Int) Int {
+        when (i?.action) {
+            "rec.start" -> { rec = Recorder(this); prefs.edit().putBoolean("rec", true).apply() }
+            "rec.stop" -> { rec = null; prefs.edit().putBoolean("rec", false).apply() }
+        }
+        return START_STICKY
+    }
 
     override fun onBind(i: Intent?) = null
 }
